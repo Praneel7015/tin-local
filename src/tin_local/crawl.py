@@ -1,20 +1,32 @@
 """Polite sitemap and robots discovery with bounded concurrency."""
 
 import asyncio
+import os
 import xml.etree.ElementTree as ET
 from urllib.parse import urljoin
 
 import httpx
 from bs4 import BeautifulSoup
 
-UA = "tin-local/0.1 (https://github.com/tin-computer/tin-local)"
+from tin_local.net import UA, async_site_client, is_challenged
+
+__all__ = ["UA", "crawl"]
+
+
+# Polite defaults: hosts with bot protection (e.g. Vercel) start challenging an
+# IP after a burst of uncached requests. Tune with env if a host allows more.
+CONCURRENCY = int(os.environ.get("TIN_LOCAL_CONCURRENCY", "2"))
+DELAY_SECONDS = float(os.environ.get("TIN_LOCAL_DELAY", "0.75"))
+# Stop crawling once the host firewall has challenged this many requests.
+CHALLENGE_LIMIT = 3
 
 
 async def crawl(base: str, limit: int = 150) -> tuple[dict, list[dict]]:
+    challenged = 0
     async def get(url):
         try:
             # Each request has an isolated client so cookies never affect later URLs.
-            async with httpx.AsyncClient(headers={"User-Agent": UA}, follow_redirects=True, timeout=20) as client:
+            async with async_site_client(follow_redirects=True, timeout=20) as client:
                 return await client.get(url)
         except httpx.HTTPError as exc:
             return exc
@@ -49,14 +61,20 @@ async def crawl(base: str, limit: int = 150) -> tuple[dict, list[dict]]:
     urls = list(dict.fromkeys(url for url in urls if url.startswith(base)))[:limit]
     if not urls:
         urls = [urljoin(base.rstrip("/") + "/", "")]
-    semaphore = asyncio.Semaphore(4)
+    semaphore = asyncio.Semaphore(CONCURRENCY)
 
     async def page(url):
+        nonlocal challenged
         async with semaphore:
-            await asyncio.sleep(0.1)
+            if challenged >= CHALLENGE_LIMIT:
+                return {"url": url, "challenged": True, "skipped": True}
+            await asyncio.sleep(DELAY_SECONDS)
             response = await get(url)
             if isinstance(response, Exception):
                 return {"url": url, "error": str(response)}
+            if is_challenged(response):
+                challenged += 1
+                return {"url": url, "challenged": True, "status": response.status_code}
             soup = BeautifulSoup(response.text, "html.parser") if "html" in response.headers.get("content-type", "") else BeautifulSoup("", "html.parser")
             return {
                 "url": url,

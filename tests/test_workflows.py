@@ -140,3 +140,28 @@ def test_site_health_basic():
     s=Site(name="x",url=HttpUrl("https://sample.test"),languages=["en"])
     result=asyncio.run(site_health.run(s,1))
     assert result["pages_checked"] == 1 and not any(f["check"] == "http" for f in result["findings"])
+
+
+@respx.mock
+def test_firewall_challenge_stops_crawl_and_is_reported(monkeypatch):
+    from tin_local import crawl as crawl_module
+
+    monkeypatch.setattr(crawl_module, "DELAY_SECONDS", 0)
+    monkeypatch.setattr(crawl_module, "CONCURRENCY", 1)
+    locs = "".join(f"<url><loc>https://sample.test/p{i}</loc></url>" for i in range(8))
+    respx.get("https://sample.test/robots.txt").mock(return_value=httpx.Response(200, text="User-agent: *"))
+    respx.get("https://sample.test/sitemap.xml").mock(return_value=httpx.Response(200, text=f"<urlset>{locs}</urlset>"))
+    page_route = respx.get(url__regex=r"https://sample\.test/p\d").mock(
+        return_value=httpx.Response(403, headers={"x-vercel-mitigated": "challenge"}, text="challenge")
+    )
+    for path in ("llms.txt", "llms-full.txt"):
+        respx.get(f"https://sample.test/{path}").mock(return_value=httpx.Response(200))
+    s = Site(name="x", url=HttpUrl("https://sample.test"), languages=["en"])
+    result = asyncio.run(site_health.run(s, 8))
+    # Circuit breaker: stops after CHALLENGE_LIMIT challenged requests.
+    assert page_route.call_count == crawl_module.CHALLENGE_LIMIT
+    checks = [f["check"] for f in result["findings"]]
+    assert "audit_blocked" in checks
+    # Challenged pages are not reported as site errors.
+    assert "http" not in checks and "title" not in checks
+    assert result["pages_checked"] == 0

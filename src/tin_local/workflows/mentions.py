@@ -1,6 +1,8 @@
 # Adapted from tin-computer/tin workflow_packages/organic.mention_backlinks/PROMPT.md @3313c10 (Apache-2.0). Modified: report-only discovery; never contacts sites.
 import re
 
+import httpx
+
 from tin_local.agents import ask
 
 
@@ -16,9 +18,12 @@ def run(site, agent="codex", timeout=120):
     found = []
     for url in citations:
         try:
-            import httpx
             from bs4 import BeautifulSoup
-            response = httpx.get(str(url), timeout=15)
+
+            from tin_local.net import site_client
+
+            with site_client(follow_redirects=True, timeout=15) as client:
+                response = client.get(str(url))
             soup = BeautifulSoup(response.text, "html.parser")
             text = normalize(soup.get_text(" ", strip=True))
             expected = {key: normalize(str(value)) for key, value in site.nap.items() if key != "citation_urls" and value}

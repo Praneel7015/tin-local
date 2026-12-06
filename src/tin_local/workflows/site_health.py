@@ -8,11 +8,27 @@ import httpx
 from bs4 import BeautifulSoup
 
 from tin_local.crawl import crawl
+from tin_local.net import async_site_client, is_challenged
 
 
 async def run(site, limit=150, psi=False):
     files, pages = await crawl(str(site.url).rstrip("/"), min(limit, 150))
     findings = []
+    blocked = [page for page in pages if page.get("challenged")]
+    if blocked:
+        findings.append(
+            {
+                "severity": "high",
+                "check": "audit_blocked",
+                "detail": (
+                    f"The host firewall challenged or skipped {len(blocked)} of {len(pages)} requests "
+                    "(x-vercel-mitigated / cf-mitigated / 429). Those pages were not audited. "
+                    "Wait for the block to expire and re-run, lower TIN_LOCAL_CONCURRENCY, or add a "
+                    "firewall bypass rule for this IP while auditing."
+                ),
+            }
+        )
+        pages = [page for page in pages if not page.get("challenged")]
     robots_txt = files.get("robots", "")
     for bot in (
         "GPTBot",
@@ -30,7 +46,7 @@ async def run(site, limit=150, psi=False):
                     "detail": f"No explicit robots.txt group for {bot}",
                 }
             )
-    async with httpx.AsyncClient(follow_redirects=True, timeout=15) as client:
+    async with async_site_client(follow_redirects=True, timeout=15) as client:
         for path in ("/llms.txt", "/llms-full.txt"):
             try:
                 response = await client.get(urljoin(str(site.url).rstrip("/") + "/", path.lstrip("/")))
@@ -187,11 +203,13 @@ async def run(site, limit=150, psi=False):
     prefixes = {"te": "te", "hi": "hi", "en": "en"}
     language_urls = {lang: prefixes.get(lang, lang) for lang in site.languages}
     samples = [p["url"] for p in pages if "/te/" not in p["url"] and "/hi/" not in p["url"] and "/en/" not in p["url"]][:5]
-    async with httpx.AsyncClient(follow_redirects=False, timeout=15) as client:
+    async with async_site_client(follow_redirects=False, timeout=15) as client:
         for u in samples:
             for headers in ({"Accept-Language": "te-IN,te;q=0.9"}, {"Accept-Language": "hi-IN"}, {"Cookie": "NEXT_LOCALE=te"}):
                 try:
                     response = await client.get(u, headers=headers)
+                    if is_challenged(response):
+                        continue
                     location = response.headers.get("location", "")
                     redirected = urljoin(u, location)
                     lang = next((code for code, prefix in language_urls.items() if code != "en" and f"/{prefix}/" in redirected), None)
@@ -201,6 +219,7 @@ async def run(site, limit=150, psi=False):
                     continue
     successful_final = [p for p in pages if p.get("status") == 200 and not p.get("redirect_chain") and not p.get("error")]
     page_by_url = {p["url"]: p for p in successful_final}
+    checked_images: set[str] = set()
     for p in successful_final:
         soup = BeautifulSoup(p.get("html", ""), "html.parser")
         alternates = soup.select('link[rel="alternate"][hreflang]')
@@ -217,11 +236,17 @@ async def run(site, limit=150, psi=False):
         image = soup.find("meta", property="og:image")
         if image and image.get("content"):
             image_url = urljoin(p["url"], image["content"])
+            # Each distinct image once, and at most 10 per run, to stay polite.
+            if image_url in checked_images or len(checked_images) >= 10:
+                continue
+            checked_images.add(image_url)
             try:
-                async with httpx.AsyncClient(timeout=12, follow_redirects=True) as client:
+                async with async_site_client(timeout=12, follow_redirects=True) as client:
                     res = await client.head(image_url)
                     if res.status_code >= 400 or not res.headers.get("content-type", "").startswith("image/"):
                         res = await client.get(image_url)
+                    if is_challenged(res):
+                        continue
                     if res.status_code >= 400 or not res.headers.get("content-type", "").startswith("image/"):
                         findings.append({"severity":"medium", "check":"og_image", "url":p["url"], "detail":f"Unreachable or non-image response: {image_url} ({res.status_code}, {res.headers.get('content-type')})"})
             except httpx.HTTPError as exc:
@@ -229,7 +254,7 @@ async def run(site, limit=150, psi=False):
     if getattr(site, "indexnow_key", None):
         key_url = urljoin(str(site.url).rstrip("/") + "/", site.indexnow_key + ".txt")
         try:
-            async with httpx.AsyncClient(timeout=10) as client:
+            async with async_site_client(timeout=10) as client:
                 key_response = await client.get(key_url)
             if key_response.status_code != 200 or key_response.text.strip() != site.indexnow_key:
                 findings.append({"severity":"medium", "check":"indexnow_key", "url":key_url, "detail":"Key file missing or contents do not match indexnow_key"})
@@ -237,7 +262,7 @@ async def run(site, limit=150, psi=False):
             findings.append({"severity":"medium", "check":"indexnow_key", "url":key_url, "detail":str(exc)})
     if psi:
         key = os.getenv("PSI_API_KEY")
-        async with httpx.AsyncClient(timeout=60) as client:
+        async with async_site_client(timeout=60) as client:
             for page in successful_final[:10]:
                 try:
                     response = await client.get("https://www.googleapis.com/pagespeedonline/v5/runPagespeed", params={"url":page["url"], "strategy":"mobile", "category":"performance", **({"key":key} if key else {})})

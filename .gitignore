@@ -1,6 +1,7 @@
 data/
 reports/
 .env*
+!.env.example
 *.panel.json
 .venv/
 __pycache__/

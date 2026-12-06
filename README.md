@@ -23,6 +23,12 @@ Install Python 3.12+, uv and this package with `uv sync --extra test`. Run `uv r
 
 Recommended cadence: weekly site-health and brief; monthly visibility and Search Console review.
 
+## Polite crawling and host firewalls
+
+Requests to the audited site go through the system `curl` binary with tin-local's own User-Agent, because some hosts (for example Vercel with Bot Protection) challenge Python's TLS client while serving browsers and curl normally. Set `TIN_LOCAL_TRANSPORT=httpx` to use httpx directly.
+
+Crawls are deliberately slow: 2 concurrent requests and a 0.75 s delay by default (`TIN_LOCAL_CONCURRENCY`, `TIN_LOCAL_DELAY`), each distinct `og:image` is checked once, and at most 10 per run. If the host firewall answers instead of the site (`x-vercel-mitigated`, `cf-mitigated` or HTTP 429), the crawl stops after 3 such responses and the report shows a single `audit_blocked` finding instead of false page errors. Repeated full crawls in a short window can get your IP temporarily challenged. Run site-health weekly, not in a loop, or add a firewall bypass rule for your own IP while auditing.
+
 ## Agents and MCP
 
 Use `tin-local agents check` to discover installed `claude`, `codex`, and `agy` CLIs and configured Anthropic, OpenAI and Gemini API keys. API provider models can be configured with `ANTHROPIC_MODEL`, `OPENAI_MODEL`, and `GEMINI_MODEL`. `.env.example` lists supported names. Register MCP over stdio:

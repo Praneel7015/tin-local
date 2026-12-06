@@ -5,12 +5,12 @@ from urllib.parse import urljoin
 import httpx
 from bs4 import BeautifulSoup
 
-from tin_local.crawl import UA
+from tin_local.net import site_client
 
 
 def run(site, paths=("/", "/robots.txt", "/sitemap.xml")):
     out = []
-    with httpx.Client(headers={"User-Agent": UA}, follow_redirects=False, timeout=15) as c:
+    with site_client(follow_redirects=False, timeout=15) as c:
         for alias in site.aliases:
             for path in paths:
                 old = str(alias).rstrip("/") + path
