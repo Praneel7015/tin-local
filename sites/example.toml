@@ -1,0 +1,7 @@
+name = "example"
+url = "https://example.com"
+aliases = []
+brand_names = ["Example"]
+localities = ["Example City"]
+languages = ["en"]
+services = ["consulting"]

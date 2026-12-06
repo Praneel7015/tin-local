@@ -1,0 +1,1 @@
+tin-local — Copyright 2026 Praneel S. Based on Tin (https://github.com/tin-computer/tin), Copyright its authors, licensed under the Apache License 2.0. Modified: replaced hosted runtime with a local file-based runner and agent-CLI model adapters.

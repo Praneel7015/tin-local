@@ -1,0 +1,7 @@
+name = "gslawfirm"
+url = "https://sunitha.sindhole.com"
+aliases = [] # Planned future URL: https://gslawfirm.in
+brand_names = ["GS Law Firm", "Sunitha Sindhole"]
+localities = ["Kondapur", "Hyderabad"]
+languages = ["en", "te", "hi"]
+services = ["anticipatory bail", "criminal law", "family law", "legal notice", "cheque bounce"]
