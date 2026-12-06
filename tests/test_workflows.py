@@ -1,5 +1,21 @@
+import asyncio
+import shutil
+from pathlib import Path
+
+import httpx
+import respx
+from pydantic import HttpUrl
+
 from tin_local.agents import AgentAnswer
-from tin_local.config import load_site
+from tin_local.config import Site, load_site
+from tin_local.crawl import crawl
+from tin_local.workflows import (
+    architecture,
+    brief,
+    mentions,
+    search_console,
+    site_health,
+)
 from tin_local.workflows.prompt_panel import generate
 from tin_local.workflows.visibility import score
 
@@ -12,3 +28,115 @@ def test_visibility_score():
     s = load_site("gslawfirm")
     r = score(AgentAnswer("GS Law Firm https://sunitha.sindhole.com", [], "fake", "test", 0), s)
     assert r["brand_mentioned"] and r["domain_cited"]
+
+
+def test_visibility_run_with_fake_agent(monkeypatch):
+    from tin_local.workflows import visibility
+    monkeypatch.setattr(visibility, "ask", lambda prompt, **kwargs: AgentAnswer("GS Law Firm", [], "fake", "test", 0))
+    result=visibility.run(load_site("gslawfirm"), [{"prompt":"legal help"}], max_prompts=1)
+    assert result["brand_share"] == 1.0 and result["results"][0]["score"]["brand_mentioned"]
+
+
+@respx.mock
+def test_crawler_does_not_persist_locale_cookie():
+    respx.get("https://sample.test/robots.txt").mock(return_value=httpx.Response(200, text=""))
+    respx.get("https://sample.test/sitemap.xml").mock(return_value=httpx.Response(200, text='<urlset><url><loc>https://sample.test/</loc><loc>https://sample.test/page</loc></url></urlset>'))
+    calls = []
+    def page(request):
+        calls.append(request.headers.get("cookie"))
+        return httpx.Response(200, text="<title>Same</title>", headers={"content-type":"text/html", **({"set-cookie":"NEXT_LOCALE=te"} if request.url.path == "/" else {})})
+    respx.get("https://sample.test/").mock(side_effect=page)
+    respx.get("https://sample.test/page").mock(side_effect=page)
+    _, pages = asyncio.run(crawl("https://sample.test", 10))
+    assert len(pages) == 2 and all(not p["redirect_chain"] for p in pages)
+    assert calls == [None, None]
+
+
+@respx.mock
+def test_locale_redirects_detected():
+    def root_response(request):
+        if request.headers.get("accept-language") or request.headers.get("cookie"):
+            lang=request.headers.get("accept-language", "")
+            return httpx.Response(307, headers={"location":"/te/" if "te" in lang or "NEXT_LOCALE=te" in request.headers.get("cookie", "") else "/hi/"})
+        return httpx.Response(200, text='<title>A</title><meta name="description" content="A"><h1>A</h1><link rel="canonical" href="https://sample.test/">', headers={"content-type":"text/html"})
+    respx.get("https://sample.test/").mock(side_effect=root_response)
+    respx.get("https://sample.test/robots.txt").mock(return_value=httpx.Response(200, text="User-agent: *"))
+    respx.get("https://sample.test/sitemap.xml").mock(return_value=httpx.Response(200, text='<urlset><url><loc>https://sample.test/</loc></url></urlset>'))
+    for prefix in ("te", "hi"):
+        respx.get(f"https://sample.test/{prefix}/").mock(return_value=httpx.Response(200, text="<h1>localized</h1>", headers={"content-type":"text/html"}))
+    respx.get("https://sample.test/llms.txt").mock(return_value=httpx.Response(404))
+    respx.get("https://sample.test/llms-full.txt").mock(return_value=httpx.Response(404))
+    s = Site(name="x", url=HttpUrl("https://sample.test"), languages=["en","te","hi"])
+    result = asyncio.run(site_health.run(s, 10))
+    assert len([f for f in result["findings"] if f["check"] == "locale_redirects"]) == 3
+
+
+def test_config_local_override_merge(tmp_path):
+    (tmp_path / "sites").mkdir()
+    (tmp_path / "sites/x.toml").write_text('name="x"\nurl="https://example.test"\n[nap]\nname="Base"\nlocality="City"\n')
+    (tmp_path / "sites/x.local.toml").write_text('[nap]\nphone="123"\nstreet="1 Main"\n')
+    site=load_site("x", tmp_path)
+    assert site.nap == {"name":"Base", "locality":"City", "phone":"123", "street":"1 Main"}
+
+
+def test_search_console_comparison_fixture(tmp_path):
+    shutil.copy(Path("tests/fixtures/gsc-previous.csv"), tmp_path / "01.csv")
+    shutil.copy(Path("tests/fixtures/gsc-current.csv"), tmp_path / "02.csv")
+    result=search_console.analyze(tmp_path)
+    assert result["new_queries"] == ["fake new query"]
+    assert result["lost_queries"] == ["fake lost query"]
+    assert result["pages_losing_clicks"][0]["clicks_delta"] == -3
+
+
+def test_architecture_graph():
+    pages=[{"url":"https://x/","html":"<a href='/a'>A</a>"},{"url":"https://x/a","html":"<a href='/'>Home</a>"},{"url":"https://x/orphan","html":""}]
+    result=architecture.analyze(pages,"https://x/")
+    assert result["orphan_pages"] == ["https://x/orphan"]
+    assert result["depth"]["https://x/a"] == 1
+
+
+def test_nap_normalization():
+    assert mentions.normalize("GS Law Firm, Kondapur!") == "gslawfirmkondapur"
+
+
+@respx.mock
+def test_domain_move_aliases():
+    from tin_local.workflows.domain_move import run
+    respx.get("https://old.test/").mock(return_value=httpx.Response(301, headers={"location":"https://new.test/"}))
+    respx.get("https://old.test/robots.txt").mock(return_value=httpx.Response(301, headers={"location":"https://new.test/robots.txt"}))
+    respx.get("https://old.test/sitemap.xml").mock(return_value=httpx.Response(301, headers={"location":"https://new.test/sitemap.xml"}))
+    respx.get("https://new.test/").mock(return_value=httpx.Response(200, text='<link rel="canonical" href="https://new.test/">'))
+    site=Site(name="x",url=HttpUrl("https://new.test"),aliases=[HttpUrl("https://old.test")])
+    result=run(site)
+    assert len(result["checks"]) == 3 and all(x["single_hop_301"] for x in result["checks"])
+
+
+def test_brief_regression_diff(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    base=tmp_path/"data/x/site-health"; base.mkdir(parents=True)
+    (base/"latest.json").write_text('{"findings":[{"severity":"high","check":"http","detail":"bad"}]}')
+    path=brief.generate("x")
+    assert "**high**" in path.read_text() and "bad" in path.read_text()
+
+
+def test_brief_detects_new_regression(tmp_path, monkeypatch):
+    import json
+    monkeypatch.chdir(tmp_path)
+    base=tmp_path/"data/x/site-health"; base.mkdir(parents=True)
+    (base/"20260101.json").write_text(json.dumps({"scores":{"technical":90},"findings":[]}))
+    (base/"20260102.json").write_text(json.dumps({"scores":{"technical":70},"findings":[{"severity":"high","check":"http","detail":"bad"}]}))
+    (base/"latest.json").write_text((base/"20260102.json").read_text())
+    path=brief.generate("x")
+    assert "regression" in path.read_text()
+
+
+@respx.mock
+def test_site_health_basic():
+    respx.get("https://sample.test/robots.txt").mock(return_value=httpx.Response(200, text="User-agent: *"))
+    respx.get("https://sample.test/sitemap.xml").mock(return_value=httpx.Response(200, text='<urlset><url><loc>https://sample.test/</loc></url></urlset>'))
+    respx.get("https://sample.test/").mock(return_value=httpx.Response(200, text='<title>A</title><meta name="description" content="A"><h1>A</h1><link rel="canonical" href="https://sample.test/">', headers={"content-type":"text/html"}))
+    for path in ("llms.txt", "llms-full.txt"):
+        respx.get(f"https://sample.test/{path}").mock(return_value=httpx.Response(200))
+    s=Site(name="x",url=HttpUrl("https://sample.test"),languages=["en"])
+    result=asyncio.run(site_health.run(s,1))
+    assert result["pages_checked"] == 1 and not any(f["check"] == "http" for f in result["findings"])
