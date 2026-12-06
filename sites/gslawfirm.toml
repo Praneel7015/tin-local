@@ -5,3 +5,10 @@ brand_names = ["GS Law Firm", "Sunitha Sindhole"]
 localities = ["Kondapur", "Hyderabad"]
 languages = ["en", "te", "hi"]
 services = ["anticipatory bail", "criminal law", "family law", "legal notice", "cheque bounce"]
+
+# Set private business citation details locally in sites/gslawfirm.local.toml.
+[nap]
+name = "GS Law Firm"
+# street = "Set locally in gslawfirm.local.toml"
+locality = "Kondapur, Hyderabad"
+# phone = "Set locally in gslawfirm.local.toml"

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import subprocess
 from pathlib import Path
 
 import typer
@@ -32,9 +33,9 @@ def agents_cmd(action: str = typer.Argument("check")):
 
 
 @app.command("site-health")
-def health(site: str = typer.Option(...), limit: int = typer.Option(150)):
+def health(site: str = typer.Option(...), limit: int = typer.Option(150), psi: bool = typer.Option(False, "--psi")):
     s = load_site(site)
-    result = asyncio.run(site_health.run(s, min(limit, 150)))
+    result = asyncio.run(site_health.run(s, min(limit, 150), psi=psi))
     store.save(site, "site-health", result)
     p = report.write(site, "site-health", result)
     typer.echo(
@@ -111,5 +112,25 @@ def weekly(
 ):
     p = brief.generate(site)
     typer.echo(f"Wrote {p}")
-    if github_issues and not yes:
-        typer.echo("Dry run: pass --yes to create issues.")
+    if github_issues:
+        if "/" not in github_issues:
+            raise typer.BadParameter("use owner/repo")
+        result = store.latest(site, "site-health") or {}
+        seen = set()
+        for finding in result.get("findings", []):
+            if finding.get("severity") != "high":
+                continue
+            title = f"[{finding.get('check')}] {finding.get('url', site)}"
+            if title in seen:
+                continue
+            seen.add(title)
+            existing = subprocess.run(["gh", "issue", "list", "--repo", github_issues, "--state", "open", "--json", "title"], capture_output=True, text=True, check=False)
+            if existing.returncode == 0 and any(x.get("title") == title for x in json.loads(existing.stdout or "[]")):
+                continue
+            body = finding.get("detail", "")
+            if yes:
+                subprocess.run(["gh", "issue", "create", "--repo", github_issues, "--title", title, "--body", body, "--label", "tin-local"], check=True)
+            else:
+                typer.echo(f"Would create: {title}\n{body}")
+        if not yes:
+            typer.echo("Dry run: pass --yes to create issues.")

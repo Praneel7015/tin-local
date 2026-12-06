@@ -19,7 +19,7 @@ def run(site, paths=("/", "/robots.txt", "/sitemap.xml")):
                     r = c.get(old)
                     good = (
                         r.status_code == 301
-                        and r.headers.get("location", "").rstrip("/") == expected
+                        and urljoin(old, r.headers.get("location", "")) == expected
                     )
                     row = {
                         "url": old,
@@ -34,6 +34,7 @@ def run(site, paths=("/", "/robots.txt", "/sitemap.xml")):
                         row["canonical_ok"] = bool(
                             can
                             and urljoin(str(site.url), can.get("href", ""))
+                            .rstrip("/")
                             == str(site.url).rstrip("/")
                         )
                     out.append(row)

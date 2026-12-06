@@ -12,12 +12,12 @@ Install Python 3.12+, uv and this package with `uv sync --extra test`. Run `uv r
 
 ## Workflows
 
-- `site-health`: sitemap pages, status, canonical, metadata, H1, JSON-LD, noindex, duplicates; maximum 150 pages.
+- `site-health`: sitemap pages, status, locale redirects, canonical, hreflang, metadata, H1, JSON-LD, noindex, images and duplicates; maximum 150 pages. Add `--psi` to sample up to ten URLs with PageSpeed Insights (`PSI_API_KEY` is optional).
 - `prompt-panel`: deterministic service/locality prompts in configured languages; use `--regenerate` to replace the editable panel.
 - `visibility`: samples a panel with a selected agent and web search; `--max-prompts` bounds cost.
 - `search-console`: reads CSV exports placed in `data/<site>/gsc/`; API access is not implemented.
 - `architecture`: internal-link graph from crawl evidence.
-- `mentions`: agent web research only; findings are never contacted automatically.
+- `mentions`: agent web research plus optional NAP checks for URLs in `nap.citation_urls`; findings are never contacted automatically. Put private street and phone values in ignored `sites/<name>.local.toml`.
 - `domain-move`: checks alias redirect and destination canonical behavior.
 - `brief`: compiles the latest available findings.
 
@@ -25,7 +25,7 @@ Recommended cadence: weekly site-health and brief; monthly visibility and Search
 
 ## Agents and MCP
 
-Use `tin-local agents check` to discover installed `claude`, `codex`, and `agy` CLIs. Optional provider keys belong in environment variables; `.env.example` lists supported names. Register MCP over stdio:
+Use `tin-local agents check` to discover installed `claude`, `codex`, and `agy` CLIs and configured Anthropic, OpenAI and Gemini API keys. API provider models can be configured with `ANTHROPIC_MODEL`, `OPENAI_MODEL`, and `GEMINI_MODEL`. `.env.example` lists supported names. Register MCP over stdio:
 
 ```sh
 claude mcp add tin-local -- uv --directory <path> run tin-local-mcp

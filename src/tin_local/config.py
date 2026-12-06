@@ -14,10 +14,19 @@ class Site(BaseModel):
     localities: list[str] = []
     languages: list[str] = ["en"]
     services: list[str] = []
-    phone: str | None = None
-    address: str | None = None
+    indexnow_key: str | None = None
+    nap: dict[str, object] = {}
+    citation_urls: list[HttpUrl] = []
 
 
 def load_site(name: str, root: Path | None = None) -> Site:
-    path = (root or Path.cwd()) / "sites" / f"{name}.toml"
-    return Site.model_validate(tomllib.loads(path.read_text()))
+    base = root or Path.cwd()
+    data = tomllib.loads((base / "sites" / f"{name}.toml").read_text())
+    local = base / "sites" / f"{name}.local.toml"
+    if local.exists():
+        override = tomllib.loads(local.read_text())
+        base_nap = data.get("nap", {})
+        data.update(override)
+        if "nap" in override:
+            data["nap"] = {**base_nap, **override["nap"]}
+    return Site.model_validate(data)
