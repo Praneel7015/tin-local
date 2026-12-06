@@ -1,0 +1,25 @@
+name: CI
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: '30 2 * * 1'
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: uv sync --extra test
+      - run: uv run ruff check
+      - run: uv run pytest
+      - if: github.event_name == 'schedule'
+        run: uv run tin-local site-health --site example
+      - if: github.event_name == 'schedule'
+        uses: actions/upload-artifact@v4
+        with:
+          name: example-site-health
+          path: reports/example/SITE_HEALTH.md
