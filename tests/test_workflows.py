@@ -185,3 +185,36 @@ def test_architecture_home_without_trailing_slash():
     result=architecture.analyze(pages,"https://x")
     assert result["depth"]["https://x/a"] == 1
     assert result["orphan_pages"] == []
+
+
+def test_panel_intents_distinct_in_every_language():
+    rows = generate(load_site("gslawfirm"))
+    for lang in {r["language"] for r in rows}:
+        group = [r for r in rows if r["language"] == lang]
+        assert len({r["prompt"] for r in group}) == len(group)
+
+
+def test_brief_search_console_identity(tmp_path, monkeypatch):
+    import json
+    monkeypatch.chdir(tmp_path)
+    d = tmp_path / "data" / "s" / "search-console"
+    d.mkdir(parents=True)
+    def run(delta):
+        return {"pages_losing_clicks": [{"key": "q", "clicks_delta": delta}]}
+    (d / "01.json").write_text(json.dumps(run(-20)))
+    (d / "02.json").write_text(json.dumps(run(-10)))
+    (d / "latest.json").write_text(json.dumps(run(-10)))
+    text = brief.generate("s").read_text()
+    assert "new regression" not in text and "worsened" not in text
+    assert "losing_clicks q clicks -10" in text
+    (d / "02.json").write_text(json.dumps(run(-30)))
+    (d / "latest.json").write_text(json.dumps(run(-30)))
+    assert "worsened: losing_clicks q clicks -30 (was clicks -20)" in brief.generate("s").read_text()
+
+
+def test_report_escapes_pipe_and_marks_origin_data(tmp_path, monkeypatch):
+    from tin_local import report
+    monkeypatch.chdir(tmp_path)
+    p = report.write("s", "site-health", {"findings": [], "pagespeed": [{"url": "https://x/?a=1|2", "performance_score": 0.9, "field_scope": "origin", "cls": 0.04}]})
+    row = next(line for line in p.read_text().splitlines() if line.startswith("| https"))
+    assert "a=1\\|2" in row and "site-wide" in row and row.count(" | ") == 6
