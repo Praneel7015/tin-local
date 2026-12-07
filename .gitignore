@@ -1,9 +1,11 @@
 data/
 reports/
 .env*
+!.env.example
 *.panel.json
 .venv/
 __pycache__/
 .pytest_cache/
 .ruff_cache/
 *.py[cod]
+sites/*.local.toml
