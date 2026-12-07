@@ -260,6 +260,7 @@ async def run(site, limit=150, psi=False):
                 findings.append({"severity":"medium", "check":"indexnow_key", "url":key_url, "detail":"Key file missing or contents do not match indexnow_key"})
         except httpx.HTTPError as exc:
             findings.append({"severity":"medium", "check":"indexnow_key", "url":key_url, "detail":str(exc)})
+    pagespeed = []
     if psi:
         key = os.getenv("PSI_API_KEY")
         async with async_site_client(timeout=60) as client:
@@ -268,6 +269,7 @@ async def run(site, limit=150, psi=False):
                     response = await client.get("https://www.googleapis.com/pagespeedonline/v5/runPagespeed", params={"url":page["url"], "strategy":"mobile", "category":"performance", **({"key":key} if key else {})})
                     response.raise_for_status(); data=response.json(); audits=data.get("lighthouseResult",{}).get("audits",{}); loading=data.get("loadingExperience",{}).get("metrics",{})
                     page["psi"]={"performance_score":data.get("lighthouseResult",{}).get("categories",{}).get("performance",{}).get("score"), "lcp":loading.get("LARGEST_CONTENTFUL_PAINT_MS",{}).get("percentile"), "cls":loading.get("CUMULATIVE_LAYOUT_SHIFT_SCORE",{}).get("percentile"), "inp":loading.get("INTERACTION_TO_NEXT_PAINT",{}).get("percentile"), "lab_lcp":audits.get("largest-contentful-paint",{}).get("numericValue")}
+                    pagespeed.append({"url": page["url"], **page["psi"]})
                 except (httpx.HTTPError, ValueError) as exc:
                     findings.append({"severity":"low", "check":"pagespeed", "url":page["url"], "detail":str(exc)})
     titles = Counter(p.get("title", "") for p in successful_final if p.get("title"))
@@ -298,4 +300,5 @@ async def run(site, limit=150, psi=False):
         "category_counts": categories,
         "robots": files["robots"],
         "scores": scores,
+        "pagespeed": pagespeed,
     }

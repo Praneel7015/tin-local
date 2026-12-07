@@ -55,14 +55,14 @@ def ask(
         return AgentAnswer(text, urls, agent, model, time.monotonic()-start)
     cmds = {
         "claude": ["claude", "-p", prompt, "--allowedTools", "WebSearch"],
-        "codex": ["codex", "exec", "--search", prompt],
+        "codex": ["codex", "exec", "--skip-git-repo-check", "--search", prompt],
         "agy": ["agy", f"-p={prompt}"],
     }
     if agent not in cmds or not shutil.which(agent):
         raise RuntimeError(f"Agent unavailable: {agent}")
     cmd = cmds[agent]
     if not web_search:
-        if agent == "codex": cmd = ["codex", "exec", prompt]
+        if agent == "codex": cmd = ["codex", "exec", "--skip-git-repo-check", prompt]
         if agent == "agy": cmd = ["agy", f"-p={prompt}"]
     if not web_search and agent == "claude":
         cmd = ["claude", "-p", prompt]

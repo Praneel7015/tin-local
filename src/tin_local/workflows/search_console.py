@@ -8,6 +8,12 @@ def read_csv(path):
         return list(csv.DictReader(f))
 
 
+def to_ratio(value):
+    """CTR as a ratio; Search Console exports it as '1.23%' or 0.0123."""
+    text = str(value or 0).strip()
+    return float(text[:-1]) / 100 if text.endswith("%") else float(text)
+
+
 def analyze(directory):
     base = Path(directory)
     rows = []
@@ -22,7 +28,7 @@ def analyze(directory):
             clicks = float(r.get("Clicks", 0))
             impr = float(r.get("Impressions", 0))
             pos = float(r.get("Position", 0))
-            ctr = float(r.get("CTR", 0))
+            ctr = to_ratio(r.get("CTR", 0))
         except ValueError:
             continue
         norm.append({**r, "clicks": clicks, "impressions": impr, "position": pos, "ctr": ctr})

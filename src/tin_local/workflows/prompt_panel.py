@@ -10,8 +10,9 @@ def generate(site):
         "{service} lawyer near {locality}",
         "what should I do about {service} in {locality}",
     ]
-    rows = []
+    by_lang = {lang: [] for lang in site.languages}
     for lang in site.languages:
+        rows = by_lang[lang]
         for s in site.services:
             for loc in site.localities:
                 for t in intents:
@@ -29,7 +30,14 @@ def generate(site):
                             "prompt": text,
                         }
                     )
-    return rows[:36]
+    # Round-robin across languages so the 36-prompt cap keeps every language.
+    queues = [list(v) for v in by_lang.values()]
+    panel = []
+    while len(panel) < 36 and any(queues):
+        for q in queues:
+            if q and len(panel) < 36:
+                panel.append(q.pop(0))
+    return panel
 
 
 def save_panel(site, rows, regenerate=False):

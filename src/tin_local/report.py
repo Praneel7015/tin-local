@@ -19,5 +19,9 @@ def write(site, workflow, result):
         )
     if not result.get("findings"):
         lines.append("No findings.")
+    if result.get("pagespeed"):
+        lines += ["", "## PageSpeed (mobile)", "", "| URL | Score | LCP ms (field) | CLS (field) | INP ms (field) | LCP ms (lab) |", "|---|---|---|---|---|---|"]
+        for m in result["pagespeed"]:
+            lines.append(f"| {m['url']} | {m.get('performance_score')} | {m.get('lcp')} | {m.get('cls')} | {m.get('inp')} | {m.get('lab_lcp')} |")
     p.write_text("\n".join(lines) + "\n")
     return p

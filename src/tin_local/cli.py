@@ -129,7 +129,10 @@ def weekly(
                 continue
             body = finding.get("detail", "")
             if yes:
-                subprocess.run(["gh", "issue", "create", "--repo", github_issues, "--title", title, "--body", body, "--label", "tin-local"], check=True)
+                create = ["gh", "issue", "create", "--repo", github_issues, "--title", title, "--body", body]
+                # The label is optional: create it if missing, else file the issue unlabelled.
+                labelled = subprocess.run(["gh", "label", "create", "tin-local", "--repo", github_issues, "--force"], capture_output=True, text=True, check=False).returncode == 0
+                subprocess.run(create + (["--label", "tin-local"] if labelled else []), check=True)
             else:
                 typer.echo(f"Would create: {title}\n{body}")
         if not yes:

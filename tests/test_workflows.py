@@ -165,3 +165,23 @@ def test_firewall_challenge_stops_crawl_and_is_reported(monkeypatch):
     # Challenged pages are not reported as site errors.
     assert "http" not in checks and "title" not in checks
     assert result["pages_checked"] == 0
+
+
+def test_panel_keeps_every_language():
+    site = load_site("gslawfirm")
+    languages = {row["language"] for row in generate(site)}
+    assert languages == set(site.languages)
+
+
+def test_search_console_percentage_ctr(tmp_path):
+    (tmp_path / "01.csv").write_text("Top queries,Clicks,Impressions,CTR,Position\nfake query,1,200,0.50%,7.5\n")
+    result = search_console.analyze(tmp_path)
+    assert result["rows"][0]["ctr"] == 0.005
+    assert len(result["low_ctr"]) == 1 and len(result["striking_distance"]) == 1
+
+
+def test_architecture_home_without_trailing_slash():
+    pages=[{"url":"https://x/","html":"<a href='/a'>A</a>"},{"url":"https://x/a","html":"<a href='/'>Home</a>"}]
+    result=architecture.analyze(pages,"https://x")
+    assert result["depth"]["https://x/a"] == 1
+    assert result["orphan_pages"] == []

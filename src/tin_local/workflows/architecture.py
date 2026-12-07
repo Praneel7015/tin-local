@@ -17,6 +17,8 @@ def analyze(pages, home):
     for targets in graph.values():
         for t in targets:
             inbound[t] += 1
+    # The crawler keys the root with a trailing slash; match home to that form.
+    home = next((u for u in graph if u.rstrip("/") == str(home).rstrip("/")), home)
     depth = {home: 0}
     queue = [home]
     while queue:
