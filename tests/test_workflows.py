@@ -226,3 +226,13 @@ def test_brief_search_console_uses_latest_row_and_top_pages():
     out = brief.to_findings("search-console", d)
     assert [x["detail"] for x in out if x["check"] == "striking_distance"] == ["position 10.0"]
     assert {x["url"] for x in out if x["check"] == "low_ctr"} == {"/a", "/b"}
+
+
+def test_search_console_latest_row_wins_before_filters(tmp_path):
+    import os
+    old, new = tmp_path / "01.csv", tmp_path / "02.csv"
+    old.write_text("Top queries,Clicks,Impressions,CTR,Position\nq,0,200,0.5%,15\n")
+    new.write_text("Top queries,Clicks,Impressions,CTR,Position\nq,20,200,10%,1\n")
+    os.utime(old, (1, 1))
+    result = search_console.analyze(tmp_path)
+    assert result["striking_distance"] == [] and result["low_ctr"] == []

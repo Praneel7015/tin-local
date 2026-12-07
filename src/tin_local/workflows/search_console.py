@@ -8,6 +8,10 @@ def read_csv(path):
         return list(csv.DictReader(f))
 
 
+def keyrow(r):
+    return r.get("Page") or r.get("Top pages") or r.get("Top queries") or r.get("Query") or ""
+
+
 def to_ratio(value):
     """CTR as a ratio; Search Console exports it as '1.23%' or 0.0123."""
     text = str(value or 0).strip()
@@ -33,6 +37,12 @@ def analyze(directory):
         except ValueError:
             continue
         norm.append({**r, "clicks": clicks, "impressions": impr, "position": pos, "ctr": ctr})
+    # Keep only the latest observation per page or query before filtering, so an
+    # older export cannot keep a finding alive after the newer one improves.
+    latest = {}
+    for i, r in enumerate(norm):
+        latest[keyrow(r) or f"__row{i}"] = r
+    norm = list(latest.values())
     files = sorted(base.glob("*.csv"), key=lambda p: p.stat().st_mtime)
     previous = []
     if len(files) >= 2:
@@ -40,8 +50,6 @@ def analyze(directory):
             previous = read_csv(files[-2])
         except OSError:
             pass
-    def keyrow(r):
-        return r.get("Page") or r.get("Top pages") or r.get("Top queries") or r.get("Query") or ""
     latest_rows = read_csv(files[-1]) if files else rows
     old = {keyrow(r): r for r in previous if keyrow(r)}
     current = {keyrow(r): r for r in latest_rows if keyrow(r)}
