@@ -17,7 +17,8 @@ def to_ratio(value):
 def analyze(directory):
     base = Path(directory)
     rows = []
-    for f in base.glob("*.csv"):
+    # Oldest export first, so later rows are the more recent observations.
+    for f in sorted(base.glob("*.csv"), key=lambda p: p.stat().st_mtime):
         try:
             rows += read_csv(f)
         except OSError:
@@ -40,7 +41,7 @@ def analyze(directory):
         except OSError:
             pass
     def keyrow(r):
-        return r.get("Page") or r.get("Top queries") or r.get("Query") or ""
+        return r.get("Page") or r.get("Top pages") or r.get("Top queries") or r.get("Query") or ""
     latest_rows = read_csv(files[-1]) if files else rows
     old = {keyrow(r): r for r in previous if keyrow(r)}
     current = {keyrow(r): r for r in latest_rows if keyrow(r)}

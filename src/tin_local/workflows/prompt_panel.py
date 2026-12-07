@@ -5,14 +5,14 @@ from pathlib import Path
 # One template per English intent, in the same order.
 TRANSLATED = {
     "te": [
-        "{locality}లో {service} కోసం మంచి న్యాయవాది",
-        "{locality}లో {service} ప్రక్రియ ఎలా ఉంటుంది",
+        "{locality}లో {service} కోసం ఉత్తమ న్యాయవాది",
+        "{locality}లో {service} ను ఎలా ఎదుర్కోవాలి",
         "{locality} దగ్గర {service} న్యాయవాది",
         "{locality}లో {service} సమస్య ఉంటే నేను ఏమి చేయాలి",
     ],
     "hi": [
-        "{locality} में {service} के लिए अच्छा वकील",
-        "{locality} में {service} की प्रक्रिया कैसे होती है",
+        "{locality} में {service} के लिए सबसे अच्छा वकील",
+        "{locality} में {service} को कैसे संभालें",
         "{locality} के पास {service} वकील",
         "{locality} में {service} के बारे में मुझे क्या करना चाहिए",
     ],

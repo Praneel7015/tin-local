@@ -218,3 +218,11 @@ def test_report_escapes_pipe_and_marks_origin_data(tmp_path, monkeypatch):
     p = report.write("s", "site-health", {"findings": [], "pagespeed": [{"url": "https://x/?a=1|2", "performance_score": 0.9, "field_scope": "origin", "cls": 0.04}]})
     row = next(line for line in p.read_text().splitlines() if line.startswith("| https"))
     assert "a=1\\|2" in row and "site-wide" in row and row.count(" | ") == 6
+
+
+def test_brief_search_console_uses_latest_row_and_top_pages():
+    d = {"striking_distance": [{"Top queries": "q", "position": 15.0}, {"Top queries": "q", "position": 10.0}],
+         "low_ctr": [{"Top pages": "/a", "ctr": 0.01, "impressions": 200}, {"Top pages": "/b", "ctr": 0.015, "impressions": 200}]}
+    out = brief.to_findings("search-console", d)
+    assert [x["detail"] for x in out if x["check"] == "striking_distance"] == ["position 10.0"]
+    assert {x["url"] for x in out if x["check"] == "low_ctr"} == {"/a", "/b"}

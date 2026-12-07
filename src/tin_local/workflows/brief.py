@@ -9,9 +9,10 @@ def to_findings(wf, d):
     if wf == "search-console":
         # "worse" is the measurement oriented so that a higher number is worse.
         out = [{"severity": "high", "check": "losing_clicks", "url": x["key"], "detail": f"clicks {x['clicks_delta']:+.0f}", "worse": -x["clicks_delta"]} for x in d.get("pages_losing_clicks", [])]
-        out += [{"severity": "medium", "check": "striking_distance", "url": x.get("Page") or x.get("Top queries") or x.get("Query", ""), "detail": f"position {x['position']:.1f}", "worse": x["position"]} for x in d.get("striking_distance", [])]
-        out += [{"severity": "medium", "check": "low_ctr", "url": x.get("Page") or x.get("Top queries") or x.get("Query", ""), "detail": f"CTR {x['ctr']:.1%} on {x['impressions']:.0f} impressions", "worse": -x["ctr"]} for x in d.get("low_ctr", [])]
-        return out
+        out += [{"severity": "medium", "check": "striking_distance", "url": x.get("Page") or x.get("Top pages") or x.get("Top queries") or x.get("Query", ""), "detail": f"position {x['position']:.1f}", "worse": x["position"]} for x in d.get("striking_distance", [])]
+        out += [{"severity": "medium", "check": "low_ctr", "url": x.get("Page") or x.get("Top pages") or x.get("Top queries") or x.get("Query", ""), "detail": f"CTR {x['ctr']:.1%} on {x['impressions']:.0f} impressions", "worse": -x["ctr"]} for x in d.get("low_ctr", [])]
+        # Exports are read oldest first, so the last row per check and URL is the current one.
+        return list({(x["check"], x["url"]): x for x in out}.values())
     if wf == "architecture":
         return [{"severity": "medium", "check": "orphan_page", "url": u, "detail": "no internal links point here"} for u in d.get("orphan_pages", [])]
     if wf == "mentions":
