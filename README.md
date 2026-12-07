@@ -12,14 +12,14 @@ Install Python 3.12+, uv and this package with `uv sync --extra test`. Run `uv r
 
 ## Workflows
 
-- `site-health`: sitemap pages, status, locale redirects, canonical, hreflang, metadata, H1, JSON-LD, noindex, images and duplicates; maximum 150 pages. Add `--psi` to sample up to ten URLs with PageSpeed Insights (`PSI_API_KEY` is optional).
-- `prompt-panel`: deterministic service/locality prompts in configured languages; use `--regenerate` to replace the editable panel.
+- `site-health`: sitemap pages, status, locale redirects, canonical, hreflang, metadata, H1, JSON-LD, noindex, images and duplicates; maximum 150 pages. Add `--psi` to sample up to ten URLs with PageSpeed Insights (`PSI_API_KEY` is optional); the scores and field/lab LCP, CLS and INP appear in a PageSpeed table in the report.
+- `prompt-panel`: up to 36 deterministic service/locality prompts, spread evenly across the configured languages; use `--regenerate` to replace the editable panel.
 - `visibility`: samples a panel with a selected agent and web search; `--max-prompts` bounds cost.
-- `search-console`: reads CSV exports placed in `data/<site>/gsc/`; API access is not implemented.
+- `search-console`: reads CSV exports placed in `data/<site>/gsc/` (CTR as a ratio or a percentage); API access is not implemented.
 - `architecture`: internal-link graph from crawl evidence.
 - `mentions`: agent web research plus optional NAP checks for URLs in `nap.citation_urls`; findings are never contacted automatically. Put private street and phone values in ignored `sites/<name>.local.toml`.
 - `domain-move`: checks alias redirect and destination canonical behavior.
-- `brief`: compiles the latest available findings.
+- `brief`: compiles the latest findings from every workflow (site-health, visibility, search-console, architecture, mentions, domain-move) into a top-five list. `--github-issues owner/repo` previews issues for high-severity site-health findings; add `--yes` to create them. Issues get a `tin-local` label, created if missing, or none if labels cannot be created.
 
 Recommended cadence: weekly site-health and brief; monthly visibility and Search Console review.
 
