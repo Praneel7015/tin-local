@@ -1,10 +1,10 @@
 name = "gslawfirm"
-url = "https://sunitha.sindhole.com"
-aliases = [] # Planned future URL: https://gslawfirm.in
-brand_names = ["GS Law Firm", "Sunitha Sindhole"]
+url = "https://gslawfirm.in"
+aliases = ["https://sunitha.sindhole.com", "https://www.gslawfirm.in"] # 308-redirect to the canonical URL
+brand_names = ["GS Law Firm", "Adv. Aitha Sunitha", "Aitha Sunitha"]
 localities = ["Kondapur", "Hyderabad"]
 languages = ["en", "te", "hi"]
-services = ["anticipatory bail", "criminal law", "family law", "legal notice", "cheque bounce"]
+services = ["criminal law", "bail", "anticipatory bail", "FIR", "family law", "divorce", "banking and financial disputes", "cheque bounce", "civil litigation", "property disputes", "succession and inheritance", "contract disputes", "legal notice", "legal drafting"]
 
 # Set private business citation details locally in sites/gslawfirm.local.toml.
 [nap]
