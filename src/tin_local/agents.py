@@ -55,7 +55,8 @@ def ask(
         return AgentAnswer(text, urls, agent, model, time.monotonic()-start)
     cmds = {
         "claude": ["claude", "-p", prompt, "--allowedTools", "WebSearch"],
-        "codex": ["codex", "exec", "--skip-git-repo-check", "--search", prompt],
+        # --search is a top-level codex option; it must precede the exec subcommand.
+        "codex": ["codex", "--search", "exec", "--skip-git-repo-check", prompt],
         "agy": ["agy", f"-p={prompt}"],
     }
     if agent not in cmds or not shutil.which(agent):
@@ -69,7 +70,8 @@ def ask(
     start = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="tin-local-") as cwd:
         p = subprocess.run(
-            cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout, check=False
+            cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout, check=False,
+            stdin=subprocess.DEVNULL,  # codex waits on an open stdin
         )
     if p.returncode:
         raise RuntimeError(p.stderr.strip() or f"{agent} exited {p.returncode}")
