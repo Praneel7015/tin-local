@@ -236,3 +236,11 @@ def test_search_console_latest_row_wins_before_filters(tmp_path):
     os.utime(old, (1, 1))
     result = search_console.analyze(tmp_path)
     assert result["striking_distance"] == [] and result["low_ctr"] == []
+
+
+def test_panel_spreads_across_services_and_languages():
+    site = load_site("gslawfirm")
+    rows = generate(site, limit=len(site.services) * len(site.languages))
+    assert {r["service"] for r in rows} == set(site.services)
+    assert {r["language"] for r in rows} == set(site.languages)
+    assert len({r["intent"] for r in rows}) > 1

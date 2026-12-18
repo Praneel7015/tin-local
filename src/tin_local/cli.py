@@ -44,9 +44,13 @@ def health(site: str = typer.Option(...), limit: int = typer.Option(150), psi: b
 
 
 @app.command("prompt-panel")
-def panel(site: str = typer.Option(...), regenerate: bool = typer.Option(False)):
+def panel(
+    site: str = typer.Option(...),
+    regenerate: bool = typer.Option(False),
+    limit: int = typer.Option(36, help="Maximum prompts; services and languages are interleaved."),
+):
     s = load_site(site)
-    rows = prompt_panel.generate(s)
+    rows = prompt_panel.generate(s, limit=limit)
     p = prompt_panel.save_panel(s, rows, regenerate)
     typer.echo(f"{len(rows)} prompts; {p}")
 
