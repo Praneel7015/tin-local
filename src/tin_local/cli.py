@@ -7,11 +7,12 @@ from pathlib import Path
 
 import typer
 
-from tin_local import agents, report, store
+from tin_local import agents, report, store, summarize
 from tin_local.config import load_site
 from tin_local.crawl import crawl
 from tin_local.workflows import (
     architecture,
+    bing,
     brief,
     domain_move,
     mentions,
@@ -20,6 +21,7 @@ from tin_local.workflows import (
     site_health,
     visibility,
 )
+from tin_local.workflows.api import FetchError
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -52,8 +54,14 @@ def panel(site: str = typer.Option(...), regenerate: bool = typer.Option(False))
 
 
 @app.command("search-console")
-def gsc(site: str = typer.Option(...)):
-    result = search_console.analyze(Path("data") / site / "gsc")
+def gsc(site: str = typer.Option(...), fetch: bool = typer.Option(False, "--fetch")):
+    directory = Path("data") / site / "gsc"
+    if fetch:
+        try:
+            search_console.fetch(load_site(site), directory)
+        except FetchError as exc:
+            raise typer.BadParameter(str(exc)) from None
+    result = search_console.analyze(directory)
     store.save(site, "search-console", result)
     typer.echo(f"Analyzed {len(result['rows'])} rows")
 
@@ -137,3 +145,68 @@ def weekly(
                 typer.echo(f"Would create: {title}\n{body}")
         if not yes:
             typer.echo("Dry run: pass --yes to create issues.")
+
+
+@app.command("bing")
+def bing_cmd(site: str = typer.Option(...)):
+    try:
+        result = bing.run(load_site(site), Path("data") / site / "bing")
+    except FetchError as exc:
+        raise typer.BadParameter(str(exc)) from None
+    store.save(site, "bing", result)
+    path = report.write(site, "bing", result)
+    typer.echo(f"Bing report: {path}")
+
+
+@app.command("monthly")
+def monthly(
+    site: str = typer.Option(...),
+    agent: str = typer.Option("codex"),
+    max_prompts: int = typer.Option(42),
+    summary_language: summarize.Language = summarize.Language.en,
+):
+    """Run all monthly checks and report any failed steps."""
+    steps = {
+        "site-health": lambda: health(site, limit=150, psi=False),
+        "search-console": lambda: gsc(site, fetch=True),
+        "bing": lambda: bing_cmd(site),
+        "visibility": lambda: visibility_cmd(site, agent, max_prompts, timeout=120),
+        "brief": lambda: weekly(site, github_issues=None, yes=False),
+    }
+    results = {}
+    try:
+        key = summarize.api_key()
+        if key:
+            previous = summarize.snapshot(site)
+        else:
+            results["summary"] = "Skipped (no Bedrock key configured)"
+    except Exception as exc:  # noqa: BLE001 - optional summary must not block checks
+        key = ""
+        results["summary"] = f"Failed ({type(exc).__name__})"
+
+    succeeded = False
+    for name, run in steps.items():
+        try:
+            run()
+        except Exception as exc:  # noqa: BLE001 - isolate independent monthly steps
+            # Unexpected exceptions can contain private URLs or agent output.
+            reason = str(exc) if isinstance(exc, typer.BadParameter) else type(exc).__name__
+            results[name] = f"Failed ({reason})"
+            typer.echo(f"{name}: {results[name]}", err=True)
+        else:
+            results[name] = "Succeeded"
+            succeeded = True
+    if key:
+        try:
+            current = summarize.snapshot(site, results)
+            summary = summarize.generate(key, summary_language, previous, current)
+            store.save(site, "monthly-summary", summary)
+            output = report.write(site, "monthly-summary", summary)
+            results["summary"] = f"Wrote {output}"
+        except Exception as exc:  # noqa: BLE001 - never print credentials or response bodies
+            results["summary"] = f"Failed ({type(exc).__name__})"
+    typer.echo(f"Monthly summary: {results['summary']}")
+    path = report.write(site, "monthly", results)
+    typer.echo(f"Monthly report: {path}")
+    if not succeeded:
+        raise typer.Exit(1)
