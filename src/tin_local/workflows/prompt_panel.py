@@ -19,22 +19,41 @@ TRANSLATED = {
 }
 
 
-def generate(site):
+def _round_robin(queues, limit=None):
+    """Take one item from each queue in turn until all are empty or limit is hit."""
+    queues = [list(q) for q in queues if q]
+    out = []
+    while queues and (limit is None or len(out) < limit):
+        for q in list(queues):
+            if limit is not None and len(out) >= limit:
+                break
+            out.append(q.pop(0))
+            if not q:
+                queues.remove(q)
+    return out
+
+
+def generate(site, limit=36):
     intents = [
         "best lawyer for {service} in {locality}",
         "how to handle {service} in {locality}",
         "{service} lawyer near {locality}",
         "what should I do about {service} in {locality}",
     ]
-    by_lang = {lang: [] for lang in site.languages}
+    by_lang = []
     for lang in site.languages:
-        rows = by_lang[lang]
+        per_service = []
         for s in site.services:
+            rows = []
+            # Rotate the starting intent per service so a capped panel still mixes intents.
+            offset = len(per_service) % len(intents)
             for loc in site.localities:
-                for t in intents:
+                for i in range(len(intents)):
+                    idx = (i + offset) % len(intents)
+                    t = intents[idx]
                     text = t.format(service=s, locality=loc)
                     if lang in TRANSLATED:
-                        text = TRANSLATED[lang][intents.index(t)].format(service=s, locality=loc)
+                        text = TRANSLATED[lang][idx].format(service=s, locality=loc)
                     rows.append(
                         {
                             "language": lang,
@@ -44,14 +63,11 @@ def generate(site):
                             "prompt": text,
                         }
                     )
-    # Round-robin across languages so the 36-prompt cap keeps every language.
-    queues = [list(v) for v in by_lang.values()]
-    panel = []
-    while len(panel) < 36 and any(queues):
-        for q in queues:
-            if q and len(panel) < 36:
-                panel.append(q.pop(0))
-    return panel
+            per_service.append(rows)
+        # Within a language, take one prompt per service in turn.
+        by_lang.append(_round_robin(per_service))
+    # Across languages, round-robin so any cap keeps every language and service.
+    return _round_robin(by_lang, limit)
 
 
 def save_panel(site, rows, regenerate=False):
