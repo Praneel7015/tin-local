@@ -15,11 +15,13 @@ Install Python 3.12+, uv and this package with `uv sync --extra test`. Run `uv r
 - `site-health`: sitemap pages, status, locale redirects, canonical, hreflang, metadata, H1, JSON-LD, noindex, images and duplicates; maximum 150 pages. Add `--psi` to sample up to ten URLs with PageSpeed Insights (`PSI_API_KEY` is optional); the scores and field/lab LCP, CLS and INP appear in a PageSpeed table in the report, which marks field data that Google could only give for the whole site.
 - `prompt-panel`: up to 36 deterministic service/locality prompts, spread evenly across the configured languages; use `--regenerate` to replace the editable panel.
 - `visibility`: samples a panel with a selected agent and web search; `--max-prompts` bounds cost.
-- `search-console`: reads CSV exports placed in `data/<site>/gsc/` (CTR as a ratio or a percentage); API access is not implemented.
+- `search-console`: reads CSV exports placed in `data/<site>/gsc/` (CTR as a ratio or a percentage). Add `--fetch` to download fresh data before analysis.
+- `bing` saves Bing Webmaster snapshots and a summary report.
+- `monthly` runs site health, Search Console, Bing, visibility and the brief in order.
 - `architecture`: internal-link graph from crawl evidence.
 - `mentions`: agent web research plus optional NAP checks for URLs in `nap.citation_urls`; findings are never contacted automatically. Put private street and phone values in ignored `sites/<name>.local.toml`.
 - `domain-move`: checks alias redirect and destination canonical behavior.
-- `brief`: compiles the latest findings from every workflow (site-health, visibility, search-console, architecture, mentions, domain-move) into a top-five list. `--github-issues owner/repo` previews issues for high-severity site-health findings; add `--yes` to create them. Issues get a `tin-local` label, created if missing, or none if labels cannot be created.
+- `brief`: compiles the latest findings from these workflows (site-health, visibility, search-console, architecture, mentions, domain-move) into a top-five list. `--github-issues owner/repo` previews issues for high-severity site-health findings; add `--yes` to create them. Issues get a `tin-local` label, created if missing, or none if labels cannot be created.
 
 Recommended cadence: weekly site-health and brief; monthly visibility and Search Console review.
 
@@ -40,4 +42,72 @@ codex mcp add tin-local -- uv --directory <path> run tin-local-mcp
 
 ## Privacy
 
-Site configuration is public business information. Run history, reports, environment files and prompt panels are git-ignored. Agent prompts and crawled site content may be sent to whichever agent CLI you select. No outreach is sent. Search Console OAuth is not implemented.
+Site configuration is public business information. Run history, reports, environment files and prompt panels are git-ignored. Agent prompts and crawled site content may be sent to whichever agent CLI you select. No outreach is sent.
+
+## Search Console and Bing setup
+
+Keep credentials outside the checkout. Grant the Google service account access to the property and enable the Search Console API for its project. Set `TIN_GSC_SERVICE_ACCOUNT` to the absolute path of its JSON key. The client requests only the `webmasters.readonly` scope.
+
+Set `TIN_BING_API_KEY_FILE` to the absolute path of a file containing the Bing Webmaster API key. You can also supply the key directly in `TIN_BING_API_KEY`. The file takes precedence.
+
+By default, Search Console uses `sc-domain:<host>` and Bing uses the configured site URL with a trailing slash. To override either, add the corresponding top-level field before any TOML tables in `sites/<site>.toml` or its local override.
+
+```toml
+gsc_property = "sc-domain:example.org"
+bing_site = "https://www.example.org/"
+```
+
+```sh
+uv run tin-local search-console --site gslawfirm --fetch
+uv run tin-local bing --site gslawfirm
+uv run tin-local monthly --site gslawfirm --agent codex --max-prompts 42
+```
+
+Search Console fetches 28 days ending three days ago, up to 1,000 rows each for pages and queries. It writes dated CSVs and sitemap JSON to `data/<site>/gsc/`. Without `--fetch`, analysis works offline. Bing saves dated query, page, crawl and submission quota JSON plus summary history under `data/<site>/bing/` and writes `reports/<site>/BING.md`. Same-day fetches replace that day's snapshots.
+
+Run `prompt-panel` once and sign in to your chosen agent before scheduling. Monthly uses the agent and prompt limit shown above by default. It records each outcome in `reports/<site>/MONTHLY.md` and exits successfully if any step succeeds. Check that report for failures, since the brief can still use earlier results.
+
+### Monthly systemd user timer
+
+Create a private `~/.config/tin-local/monthly.env` with mode 600. Use absolute paths and protect the key files the same way.
+
+```ini
+TIN_GSC_SERVICE_ACCOUNT=/home/alice/.config/tin-local/google.json
+TIN_BING_API_KEY_FILE=/home/alice/.config/tin-local/bing.key
+```
+
+Save these units in `~/.config/systemd/user/`. Adjust the checkout, uv path, agent PATH and site to match your installation.
+
+`tin-local.service`
+
+```ini
+[Unit]
+Description=Run monthly site checks
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/src/tin-local
+EnvironmentFile=%h/.config/tin-local/monthly.env
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/.local/bin/uv run tin-local monthly --site gslawfirm
+UMask=0077
+```
+
+`tin-local.timer`
+
+```ini
+[Unit]
+Description=Schedule monthly site checks
+
+[Timer]
+OnCalendar=monthly
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now tin-local.timer
+```

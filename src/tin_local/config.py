@@ -9,6 +9,8 @@ from pydantic import BaseModel, HttpUrl
 class Site(BaseModel):
     name: str
     url: HttpUrl
+    gsc_property: str | None = None
+    bing_site: HttpUrl | None = None
     aliases: list[HttpUrl] = []
     brand_names: list[str] = []
     localities: list[str] = []
