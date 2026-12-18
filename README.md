@@ -67,6 +67,20 @@ Search Console fetches 28 days ending three days ago, up to 1,000 rows each for 
 
 Run `prompt-panel` once and sign in to your chosen agent before scheduling. Monthly uses the agent and prompt limit shown above by default. It records each outcome in `reports/<site>/MONTHLY.md` and exits successfully if any step succeeds. Check that report for failures, since the brief can still use earlier results.
 
+### Optional Amazon Bedrock summary
+
+Set `TIN_BEDROCK_API_KEY_FILE` to the absolute path of a private key file outside the checkout (mode 600), or supply the token in `AWS_BEARER_TOKEN_BEDROCK`. The file takes precedence. Without a key, monthly skips the summary. Override the default model with `TIN_BEDROCK_MODEL` (default `global.amazon.ergo-1.0`) and the region with `TIN_BEDROCK_REGION` (default `ap-south-1`).
+
+After the brief, monthly sends Amazon Bedrock the site identifier, grouped site-health findings with examples, Search Console and Bing summaries, visibility brand share and mention counts by service. It includes the previous stored result for each check when available. **Cost** depends on input and output tokens. The monthly schedule makes one Converse call per month (up to 2,000 output tokens). Each manual rerun with a key makes another call.
+
+Use `--summary-language en` (English, default), `te` (Telugu) or `hi` (Hindi).
+
+```sh
+uv run tin-local monthly --site gslawfirm --summary-language te
+```
+
+Read `reports/<site>/MONTHLY_SUMMARY.md` for the summary and `data/<site>/monthly-summary/latest.json` for the saved text and token usage. A skipped or failed summary leaves any earlier summary in place. Check `MONTHLY.md` for the current run's status. Bedrock errors do not affect the monthly exit code.
+
 ### Monthly systemd user timer
 
 Create a private `~/.config/tin-local/monthly.env` with mode 600. Use absolute paths and protect the key files the same way.

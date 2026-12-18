@@ -143,3 +143,112 @@ def test_monthly(monkeypatch, fail_all):
     assert "private" not in report
     assert report.count("Failed") == (5 if fail_all else 3)
     assert Path("reports/demo/WEEKLY_BRIEF.md").exists() != fail_all
+
+
+BEDROCK = "https://bedrock-runtime.ap-south-1.amazonaws.com/model/global.amazon.ergo-1.0/converse"
+
+
+@pytest.fixture
+def monthly_checks(monkeypatch):
+    def visibility(site, *args, **kwargs):
+        store.save(
+            site,
+            "visibility",
+            {
+                "brand_share": 1,
+                "results": [
+                    {
+                        "prompt": {"service": "property"},
+                        "score": {"brand_mentioned": True},
+                        "answer": "raw answer",
+                    }
+                ],
+            },
+        )
+
+    monkeypatch.setattr(cli, "visibility_cmd", visibility)
+    monkeypatch.setattr(cli, "health", Mock(side_effect=RuntimeError))
+    monkeypatch.setattr(cli, "bing_cmd", lambda site: store.save(site, "bing", {"pages_clicks": 4}))
+    monkeypatch.setattr(
+        cli,
+        "gsc",
+        lambda site, fetch: store.save(
+            site,
+            "search-console",
+            {
+                "rows": [
+                    {"Page": "/", "clicks": 5, "impressions": 20},
+                    {"Query": "property", "clicks": 5, "impressions": 20},
+                ],
+            },
+        ),
+    )
+
+
+@respx.mock
+def test_summary_without_key(monthly_checks):
+    result = invoke("monthly")
+    assert result.exit_code == 0
+    assert "no Bedrock key configured" in result.output
+    assert not respx.calls
+    assert store.latest("demo", "monthly-summary") is None
+
+
+@respx.mock
+def test_summary(monthly_checks, monkeypatch, tmp_path):
+    token = tmp_path.name
+    key_file = tmp_path / "token"
+    key_file.write_text(token + "\n")
+    monkeypatch.setenv("TIN_BEDROCK_API_KEY_FILE", str(key_file))
+    store.save("demo", "site-health", {"findings": [{"check": "canonical"}]})
+    store.save("demo", "bing", {"pages_clicks": 2})
+    usage = {"inputTokens": 45, "outputTokens": 25}
+    content = [
+        {"reasoningContent": {"reasoningText": {"text": "private reasoning"}}},
+        {"text": "# నెలవారీ"},
+        {"text": "సారాంశం"},
+    ]
+    route = respx.post(BEDROCK).respond(
+        json={
+            "output": {"message": {"content": content}},
+            "usage": usage,
+        }
+    )
+    result = invoke("monthly", "--summary-language", "te")
+    assert result.exit_code == 0, result.output
+    assert route.call_count == 1
+    request = route.calls[0].request
+    assert request.headers["Authorization"] == f"Bearer {token}"
+    assert request.extensions["timeout"]["read"] == 120
+    body = json.loads(request.content)
+    assert body["inferenceConfig"]["maxTokens"] == 2000
+    assert "Telugu" in body["system"][0]["text"]
+    assert "Rule 36" in body["system"][0]["text"]
+    evidence = json.loads(body["messages"][0]["content"][0]["text"])
+    assert evidence["previous"]["bing"]["pages_clicks"] == 2
+    assert evidence["previous"]["site-health"]["findings"]["canonical"]["count"] == 1
+    current = evidence["current"]
+    assert current["site-health"] is None
+    assert current["bing"]["pages_clicks"] == 4
+    assert current["search-console"]["export_totals"]["pages"]["clicks"] == 5
+    assert current["visibility"]["services"]["property"] == {"mentions": 1, "prompts": 1}
+    assert "raw answer" not in str(body)
+    saved = store.latest("demo", "monthly-summary")
+    assert saved["usage"] == usage
+    assert saved["summary"] == "# నెలవారీ\nసారాంశం"
+    assert Path("reports/demo/MONTHLY_SUMMARY.md").read_text() == saved["summary"] + "\n"
+    assert "private reasoning" not in str(saved)
+    assert token not in str(saved) + result.output + str(body)
+
+
+@respx.mock
+def test_summary_http_error(monthly_checks, monkeypatch, tmp_path):
+    monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", tmp_path.name)
+    route = respx.post(BEDROCK).respond(403, text=tmp_path.name)
+    result = invoke("monthly")
+    assert result.exit_code == 0
+    assert route.calls[0].request.headers["Authorization"] == f"Bearer {tmp_path.name}"
+    report = Path("reports/demo/MONTHLY.md").read_text()
+    assert "Failed (HTTPStatusError)" in report
+    assert tmp_path.name not in result.output + report
+    assert store.latest("demo", "monthly-summary") is None
