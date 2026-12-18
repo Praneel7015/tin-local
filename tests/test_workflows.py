@@ -104,7 +104,7 @@ def test_domain_move_aliases():
     from tin_local.workflows.domain_move import run
     respx.get("https://old.test/").mock(return_value=httpx.Response(301, headers={"location":"https://new.test/"}))
     respx.get("https://old.test/robots.txt").mock(return_value=httpx.Response(301, headers={"location":"https://new.test/robots.txt"}))
-    respx.get("https://old.test/sitemap.xml").mock(return_value=httpx.Response(301, headers={"location":"https://new.test/sitemap.xml"}))
+    respx.get("https://old.test/sitemap.xml").mock(return_value=httpx.Response(308, headers={"location":"https://new.test/sitemap.xml"}))
     respx.get("https://new.test/").mock(return_value=httpx.Response(200, text='<link rel="canonical" href="https://new.test/">'))
     site=Site(name="x",url=HttpUrl("https://new.test"),aliases=[HttpUrl("https://old.test")])
     result=run(site)

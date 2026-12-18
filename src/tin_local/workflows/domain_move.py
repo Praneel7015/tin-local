@@ -18,7 +18,8 @@ def run(site, paths=("/", "/robots.txt", "/sitemap.xml")):
                 try:
                     r = c.get(old)
                     good = (
-                        r.status_code == 301
+                        # 308 is permanent like 301 (Vercel uses it); key name kept for compatibility.
+                        r.status_code in (301, 308)
                         and urljoin(old, r.headers.get("location", "")) == expected
                     )
                     row = {
