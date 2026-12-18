@@ -69,7 +69,7 @@ Run `prompt-panel` once and sign in to your chosen agent before scheduling. Mont
 
 ### Optional Amazon Bedrock summary
 
-Set `TIN_BEDROCK_API_KEY_FILE` to the absolute path of a private key file outside the checkout (mode 600), or supply the token in `AWS_BEARER_TOKEN_BEDROCK`. The file takes precedence. Without a key, monthly skips the summary. Override the default model with `TIN_BEDROCK_MODEL` (default `global.amazon.ergo-1.0`) and the region with `TIN_BEDROCK_REGION` (default `ap-south-1`).
+Set `TIN_BEDROCK_API_KEY_FILE` to the absolute path of a private key file outside the checkout (mode 600), or supply the token in `AWS_BEARER_TOKEN_BEDROCK`. The file takes precedence. Without a key, monthly skips the summary. Override the default model with `TIN_BEDROCK_MODEL` (default `global.amazon.ergo-1.0`) and the region with `TIN_BEDROCK_REGION` (default `ap-south-1`). `TIN_BEDROCK_MAX_TOKENS` (default 8000) caps the response; reasoning models such as Ergo spend part of it on hidden reasoning before writing.
 
 After the brief, monthly sends Amazon Bedrock the site identifier, grouped site-health findings with examples, Search Console and Bing summaries, visibility brand share and mention counts by service. It includes the previous stored result for each check when available. **Cost** depends on input and output tokens. The monthly schedule makes one Converse call per month (up to 2,000 output tokens). Each manual rerun with a key makes another call.
 
