@@ -7,7 +7,7 @@ from pathlib import Path
 
 import typer
 
-from tin_local import agents, report, store
+from tin_local import agents, report, store, summarize
 from tin_local.config import load_site
 from tin_local.crawl import crawl
 from tin_local.workflows import (
@@ -163,6 +163,7 @@ def monthly(
     site: str = typer.Option(...),
     agent: str = typer.Option("codex"),
     max_prompts: int = typer.Option(42),
+    summary_language: summarize.Language = summarize.Language.en,
 ):
     """Run all monthly checks and report any failed steps."""
     steps = {
@@ -173,6 +174,16 @@ def monthly(
         "brief": lambda: weekly(site, github_issues=None, yes=False),
     }
     results = {}
+    try:
+        key = summarize.api_key()
+        if key:
+            previous = summarize.snapshot(site)
+        else:
+            results["summary"] = "Skipped (no Bedrock key configured)"
+    except Exception as exc:  # noqa: BLE001 - optional summary must not block checks
+        key = ""
+        results["summary"] = f"Failed ({type(exc).__name__})"
+
     succeeded = False
     for name, run in steps.items():
         try:
@@ -185,6 +196,16 @@ def monthly(
         else:
             results[name] = "Succeeded"
             succeeded = True
+    if key:
+        try:
+            current = summarize.snapshot(site, results)
+            summary = summarize.generate(key, summary_language, previous, current)
+            store.save(site, "monthly-summary", summary)
+            output = report.write(site, "monthly-summary", summary)
+            results["summary"] = f"Wrote {output}"
+        except Exception as exc:  # noqa: BLE001 - never print credentials or response bodies
+            results["summary"] = f"Failed ({type(exc).__name__})"
+    typer.echo(f"Monthly summary: {results['summary']}")
     path = report.write(site, "monthly", results)
     typer.echo(f"Monthly report: {path}")
     if not succeeded:
