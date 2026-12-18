@@ -100,7 +100,9 @@ solicitation (Bar Council of India Rule 36)."""
         json={
             "system": [{"text": instructions}],
             "messages": [{"role": "user", "content": [{"text": evidence}]}],
-            "inferenceConfig": {"maxTokens": 2000},
+            # Reasoning models (e.g. Ergo) spend part of this budget on hidden reasoning
+            # before any text, so leave ample room for the summary itself.
+            "inferenceConfig": {"maxTokens": int(os.getenv("TIN_BEDROCK_MAX_TOKENS", "8000"))},
         },
         timeout=120,
     )
@@ -109,7 +111,8 @@ solicitation (Bar Council of India Rule 36)."""
     blocks = payload["output"]["message"]["content"]
     text = "\n".join(block["text"] for block in blocks if "text" in block).strip()
     if not text:
-        raise ValueError("Missing summary text")
+        reason = payload.get("stopReason", "unknown")
+        raise ValueError(f"Missing summary text (stopReason={reason}); raise TIN_BEDROCK_MAX_TOKENS if max_tokens")
     return {
         "summary": text,
         "language": language,

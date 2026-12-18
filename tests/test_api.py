@@ -221,7 +221,7 @@ def test_summary(monthly_checks, monkeypatch, tmp_path):
     assert request.headers["Authorization"] == f"Bearer {token}"
     assert request.extensions["timeout"]["read"] == 120
     body = json.loads(request.content)
-    assert body["inferenceConfig"]["maxTokens"] == 2000
+    assert body["inferenceConfig"]["maxTokens"] == 8000
     assert "Telugu" in body["system"][0]["text"]
     assert "Rule 36" in body["system"][0]["text"]
     evidence = json.loads(body["messages"][0]["content"][0]["text"])
