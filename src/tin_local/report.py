@@ -6,6 +6,15 @@ from pathlib import Path
 def write(site, workflow, result):
     p = Path("reports") / site / f"{workflow.upper().replace('-', '_')}.md"
     p.parent.mkdir(parents=True, exist_ok=True)
+    if workflow in ("bing", "monthly"):
+        lines = [f"# {workflow.title()}: {site}", ""]
+        for key, value in result.items():
+            label = key.replace("_", " ").capitalize() if workflow == "bing" else key
+            if isinstance(value, dict):
+                value = ", ".join(f"{k} = {v}" for k, v in value.items() if k != "__type")
+            lines.append(f"- **{label}** {value}")
+        p.write_text("\n".join(lines) + "\n")
+        return p
     lines = [
         f"# {workflow.replace('-', ' ').title()}: {site}",
         "",
