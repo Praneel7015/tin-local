@@ -13,15 +13,18 @@ Install Python 3.12+, uv and this package with `uv sync --extra test`. Run `uv r
 ## Workflows
 
 - `site-health`: sitemap pages, status, locale redirects, canonical, hreflang, metadata, H1, JSON-LD, noindex, images and duplicates; maximum 150 pages. Add `--psi` to sample up to ten URLs with PageSpeed Insights (`PSI_API_KEY` is optional); the scores and field/lab LCP, CLS and INP appear in a PageSpeed table in the report, which marks field data that Google could only give for the whole site.
-- `prompt-panel`: up to 36 deterministic service/locality prompts, spread evenly across the configured languages; use `--regenerate` to replace the editable panel.
+- `prompt-panel`: up to 42 deterministic service/locality prompts, spread evenly across the configured languages; use `--regenerate` to replace the editable panel.
 - `visibility`: samples a panel with a selected agent and web search; `--max-prompts` bounds cost.
 - `search-console`: reads CSV exports placed in `data/<site>/gsc/` (CTR as a ratio or a percentage). Add `--fetch` to download fresh data before analysis.
+- `google-visibility` reads separate property totals for Web and generative AI, AI pages and matching brand queries for Web. It runs with monthly or independently. The default window is 28 days ending three days ago. For a preliminary check through yesterday, use `uv run tin-local google-visibility --site gslawfirm --days 7 --recent`. This uses the same read-only account as Search Console. See [Google’s API announcement](https://developers.google.com/search/blog/2026/12/search-console-api-ai-platforms).
 - `bing` saves Bing Webmaster snapshots and a summary report.
-- `monthly` runs site health, Search Console, Bing, visibility and the brief in order.
+- `monthly` runs site health, Search Console, Google visibility, Bing, visibility and the brief in order.
 - `architecture`: internal-link graph from crawl evidence.
 - `mentions`: agent web research plus optional NAP checks for URLs in `nap.citation_urls`; findings are never contacted automatically. Put private street and phone values in ignored `sites/<name>.local.toml`.
 - `domain-move`: checks alias redirect and destination canonical behavior.
 - `brief`: compiles the latest findings from these workflows (site-health, visibility, search-console, architecture, mentions, domain-move) into a top-five list. `--github-issues owner/repo` previews issues for high-severity site-health findings; add `--yes` to create them. Issues get a `tin-local` label, created if missing, or none if labels cannot be created.
+
+Prompt results report name matches separately from direct website links and links to aliases. A text match can refer to another business. Check the underlying answers in the private data directory. Keep the prompts and agent fixed for comparisons. The sample is specific to the selected agent. API citation extraction supports OpenAI and Anthropic annotations, while CLI and Gemini results rely on explicit URLs in the answer.
 
 Recommended cadence: weekly site-health and brief; monthly visibility and Search Console review.
 
@@ -125,3 +128,15 @@ WantedBy=timers.target
 systemctl --user daemon-reload
 systemctl --user enable --now tin-local.timer
 ```
+
+## Keeping pace with tin-computer/tin
+
+Run `python scripts/check_upstream.py` from this checkout. The script fetches public main into an ignored bare Git cache and writes `reports/UPSTREAM.md`. It never runs upstream code or changes the application. The comparison starts at the full commit ID in `upstream-main.txt`. To replay an earlier review, add `--since` with a full SHA. Check the complete commit range for renamed modules and changes outside the highlighted paths.
+
+For each update, compare behavior and tests against the local equivalent. Preserve the local file layout, bounded requests, explicit provider choices and offline fixtures. Skip hosted infrastructure, publishing and unrelated UI. Keep Apache attribution for adaptations. Record the decision and advance the pin only after review and successful local checks. If a port needs a new paid provider, data migration or a change to the scheduler, leave it pending for the owner.
+
+Run `uv sync --frozen --extra test`, `.venv/bin/ruff check` and `.venv/bin/pytest -q`. For performance changes compare the same offline workload before and after, including the findings. The site-health test checks that processing never reparses a page for each language link. Keep the crawl delay and concurrency limits in place. A partial visibility run saves usable answers and shows the failed count. Three consecutive provider errors stop further requests. The brief compares name shares only across matching agents, models and prompts.
+
+### Review log
+
+- 2026-12-22 · [3313c10 to 6427f2b](https://github.com/tin-computer/tin/compare/3313c104833e1a7e3a7d174da40fbae4abc38be1...6427f2b135b9087b6b462c4f342ad9403ae7d6d2). The six original source files stayed unchanged. Adapted the handling of missing answers and source evidence from [#734](https://github.com/tin-computer/tin/pull/734). Kept the editable multilingual panel and manual identity review. Hosted scheduling, provider judging, Neon panel writing (#740), PostHog snapshots and publication changes have no matching local runtime. The Google report uses the Search Console API directly.

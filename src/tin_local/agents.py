@@ -41,12 +41,19 @@ def ask(
                 response = client.post("https://api.openai.com/v1/responses", headers={"Authorization":f"Bearer {key}"}, json=body)
                 response.raise_for_status(); data=response.json()
                 text = "".join(x.get("text", "") for item in data.get("output", []) for x in item.get("content", []) if x.get("type") == "output_text")
-                urls=[]
+                urls = [
+                    a["url"] for item in data.get("output", []) for x in item.get("content", [])
+                    for a in x.get("annotations", []) if a.get("type") == "url_citation" and a.get("url")
+                ]
             elif agent == "anthropic":
                 model = os.getenv("ANTHROPIC_MODEL", "claude-3-5-haiku-latest")
                 tools = [{"type":"web_search_20250305","name":"web_search","max_uses":5}] if web_search else []
                 response=client.post("https://api.anthropic.com/v1/messages",headers={"x-api-key":key,"anthropic-version":"2023-06-01"},json={"model":model,"max_tokens":2048,"messages":[{"role":"user","content":prompt}],"tools":tools}); response.raise_for_status(); data=response.json()
-                text="\n".join(x.get("text","") for x in data.get("content",[]) if x.get("type")=="text"); urls=[]
+                text="\n".join(x.get("text","") for x in data.get("content",[]) if x.get("type")=="text")
+                urls = [
+                    a["url"] for x in data.get("content", []) if x.get("type") == "text"
+                    for a in x.get("citations", []) if a.get("url")
+                ]
             else:
                 model=os.getenv("GEMINI_MODEL","gemini-2.0-flash")
                 tools=[{"google_search":{}}] if web_search else []
@@ -55,7 +62,8 @@ def ask(
         return AgentAnswer(text, urls, agent, model, time.monotonic()-start)
     cmds = {
         "claude": ["claude", "-p", prompt, "--allowedTools", "WebSearch"],
-        "codex": ["codex", "exec", "--skip-git-repo-check", "--search", prompt],
+        # --search is a top-level codex option; it must precede the exec subcommand.
+        "codex": ["codex", "--search", "exec", "--skip-git-repo-check", prompt],
         "agy": ["agy", f"-p={prompt}"],
     }
     if agent not in cmds or not shutil.which(agent):
@@ -69,7 +77,8 @@ def ask(
     start = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="tin-local-") as cwd:
         p = subprocess.run(
-            cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout, check=False
+            cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout, check=False,
+            stdin=subprocess.DEVNULL,  # codex waits on an open stdin
         )
     if p.returncode:
         raise RuntimeError(p.stderr.strip() or f"{agent} exited {p.returncode}")

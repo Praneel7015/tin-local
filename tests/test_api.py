@@ -141,7 +141,7 @@ def test_monthly(monkeypatch, fail_all):
     report = Path("reports/demo/MONTHLY.md").read_text()
     assert "TIN_GSC_SERVICE_ACCOUNT" in report and "TIN_BING_API_KEY" in report
     assert "private" not in report
-    assert report.count("Failed") == (5 if fail_all else 3)
+    assert report.count("Failed") == (6 if fail_all else 4)
     assert Path("reports/demo/WEEKLY_BRIEF.md").exists() != fail_all
 
 
@@ -252,3 +252,63 @@ def test_summary_http_error(monthly_checks, monkeypatch, tmp_path):
     assert "Failed (HTTPStatusError)" in report
     assert tmp_path.name not in result.output + report
     assert store.latest("demo", "monthly-summary") is None
+
+
+@respx.mock
+def test_google_visibility(monkeypatch):
+    monkeypatch.setattr(search_console, "token", lambda: "dummy")
+    Path("sites/demo.toml").write_text('name="Demo"\nurl="https://example.org"\nbrand_names=["GS Law Firm"]\n')
+    base = "https://www.googleapis.com/webmasters/v3/sites/sc-domain%3Aexample.org"
+    calls = respx.post(base + "/searchAnalytics/query")
+
+    def response(request):
+        import httpx
+
+        body = json.loads(request.content)
+        dims = body.get("dimensions", [])
+        assert body["dataState"] == "all"
+        if dims == ["query"]:
+            assert "scope" not in body
+            assert "GS[ .-]*Law[ .-]*Firm" in body["dimensionFilterGroups"][0]["filters"][0]["expression"]
+            return httpx.Response(200, json={})
+        ai = body.get("scope") == "generativeAi"
+        if dims:
+            assert dims == ["page"] and ai
+        row = {"keys": ["https://example.org/"], "impressions": 2 if ai else 20, "clicks": 0}
+        return httpx.Response(200, json={"rows": [row]})
+
+    calls.mock(side_effect=response)
+    result = invoke("google-visibility", "--days", "5", "--recent")
+    assert result.exit_code == 0, result.output
+    assert calls.call_count == 4
+    md = Path("reports/demo/GOOGLE_VISIBILITY.md").read_text()
+    assert "Web including AI | 20" in md and "Generative AI | 2" in md
+    assert "No rows reported" in md and "preliminary" in md
+    assert "dummy" not in md
+
+
+@pytest.mark.parametrize(
+    ("agent", "endpoint", "payload"),
+    [
+        (
+            "openai",
+            "https://api.openai.com/v1/responses",
+            {"output": [{"content": [{"type": "output_text", "text": "Example",
+             "annotations": [{"type": "url_citation", "url": "https://example.org/"}]}]}]},
+        ),
+        (
+            "anthropic",
+            "https://api.anthropic.com/v1/messages",
+            {"content": [{"type": "text", "text": "Example",
+             "citations": [{"url": "https://example.org/"}]}]},
+        ),
+    ],
+)
+@respx.mock
+def test_citation_without_inline_link(monkeypatch, agent, endpoint, payload):
+    from tin_local import agents
+
+    monkeypatch.setenv(f"{agent.upper()}_API_KEY", "dummy")
+    respx.post(endpoint).respond(json=payload)
+    answer = agents.ask("public example", agent=agent, web_search=True)
+    assert answer.cited_urls == ["https://example.org/"]

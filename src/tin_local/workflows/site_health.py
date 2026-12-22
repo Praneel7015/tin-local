@@ -68,6 +68,12 @@ async def run(site, limit=150, psi=False):
                         "detail": str(exc),
                     }
                 )
+    known_urls = {page["url"] for page in pages} | {
+        page.get("final_url", page["url"]) for page in pages
+    }
+    # Keep only extracted values. Holding a DOM per page would retain the entire crawl.
+    targets = {}
+    descriptions = Counter()
     for p in pages:
         u = p["url"]
         if p.get("redirect_chain"):
@@ -98,20 +104,12 @@ async def run(site, limit=150, psi=False):
         if p["page_weight_bytes"] > 2_000_000:
             findings.append({"severity":"low", "url":u, "check":"page_weight", "detail":f"HTML is {p['page_weight_bytes']} bytes"})
         alternates = soup.select('link[rel="alternate"][hreflang]')
-        known_urls = {page["url"] for page in pages} | {
-            page.get("final_url", page["url"]) for page in pages
-        }
-        for alt in alternates:
-            target = urljoin(p.get("final_url", u), alt.get("href", ""))
-            peer = next(
-                (
-                    page
-                    for page in pages
-                    if target in {page["url"], page.get("final_url", page["url"])}
-                ),
-                None,
-            )
-            if not peer and target not in known_urls:
+        targets[u] = [
+            (alt.get("hreflang"), urljoin(p.get("final_url", u), alt.get("href", "")))
+            for alt in alternates
+        ]
+        for _, target in targets[u]:
+            if target not in known_urls:
                 findings.append(
                     {
                         "severity": "low",
@@ -151,6 +149,8 @@ async def run(site, limit=150, psi=False):
                 if selector
                 else ""
             )
+            if tag == "description" and value and not p.get("redirect_chain"):
+                descriptions[value.strip()] += 1
             if not value:
                 findings.append({"severity": "medium", "url": u, "check": tag, "detail": "Missing"})
             elif tag == "title" and not 30 <= len(value) <= 60:
@@ -218,24 +218,14 @@ async def run(site, limit=150, psi=False):
                 except httpx.HTTPError:
                     continue
     successful_final = [p for p in pages if p.get("status") == 200 and not p.get("redirect_chain") and not p.get("error")]
-    page_by_url = {p["url"]: p for p in successful_final}
+    backlinks = {p["url"]: {url for _, url in targets[p["url"]]} for p in successful_final}
     checked_images: set[str] = set()
     for p in successful_final:
-        soup = BeautifulSoup(p.get("html", ""), "html.parser")
-        alternates = soup.select('link[rel="alternate"][hreflang]')
-        for alt in alternates:
-            if alt.get("hreflang") == "x-default":
-                continue
-            target = urljoin(p["url"], alt.get("href", ""))
-            peer = page_by_url.get(target)
-            if peer:
-                peer_soup = BeautifulSoup(peer.get("html", ""), "html.parser")
-                reciprocal = any(urljoin(peer["url"], x.get("href", "")) == p["url"] for x in peer_soup.select('link[rel="alternate"][hreflang]'))
-                if not reciprocal:
-                    findings.append({"severity":"medium", "check":"hreflang_reciprocity", "url":p["url"], "detail":f"{target} does not link back"})
-        image = soup.find("meta", property="og:image")
-        if image and image.get("content"):
-            image_url = urljoin(p["url"], image["content"])
+        for language, target in targets[p["url"]]:
+            if language != "x-default" and target in backlinks and p["url"] not in backlinks[target]:
+                findings.append({"severity":"medium", "check":"hreflang_reciprocity", "url":p["url"], "detail":f"{target} does not link back"})
+        image_url = p.get("og_image")
+        if image_url:
             # Each distinct image once, and at most 10 per run, to stay polite.
             if image_url in checked_images or len(checked_images) >= 10:
                 continue
@@ -281,12 +271,6 @@ async def run(site, limit=150, psi=False):
         for t, n in titles.items()
         if n > 1
     ]
-    descriptions = Counter()
-    for p in successful_final:
-        soup = BeautifulSoup(p.get("html", ""), "html.parser")
-        meta = soup.find("meta", attrs={"name": "description"})
-        if meta and meta.get("content"):
-            descriptions[meta["content"].strip()] += 1
     findings += [{"severity":"low", "check":"duplicate_description", "detail": text, "count": count} for text,count in descriptions.items() if count > 1]
     categories = {k: sum(x["check"] == k for x in findings) for k in {x["check"] for x in findings}}
     groups = {

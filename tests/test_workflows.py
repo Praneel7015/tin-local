@@ -104,7 +104,7 @@ def test_domain_move_aliases():
     from tin_local.workflows.domain_move import run
     respx.get("https://old.test/").mock(return_value=httpx.Response(301, headers={"location":"https://new.test/"}))
     respx.get("https://old.test/robots.txt").mock(return_value=httpx.Response(301, headers={"location":"https://new.test/robots.txt"}))
-    respx.get("https://old.test/sitemap.xml").mock(return_value=httpx.Response(301, headers={"location":"https://new.test/sitemap.xml"}))
+    respx.get("https://old.test/sitemap.xml").mock(return_value=httpx.Response(308, headers={"location":"https://new.test/sitemap.xml"}))
     respx.get("https://new.test/").mock(return_value=httpx.Response(200, text='<link rel="canonical" href="https://new.test/">'))
     site=Site(name="x",url=HttpUrl("https://new.test"),aliases=[HttpUrl("https://old.test")])
     result=run(site)
@@ -236,3 +236,63 @@ def test_search_console_latest_row_wins_before_filters(tmp_path):
     os.utime(old, (1, 1))
     result = search_console.analyze(tmp_path)
     assert result["striking_distance"] == [] and result["low_ctr"] == []
+
+
+def test_panel_spreads_across_services_and_languages():
+    site = load_site("gslawfirm")
+    rows = generate(site, limit=len(site.services) * len(site.languages))
+    assert {r["service"] for r in rows} == set(site.services)
+    assert {r["language"] for r in rows} == set(site.languages)
+    assert len({r["intent"] for r in rows}) > 1
+
+
+def test_visibility_distinguishes_aliases_and_mentions():
+    s = load_site("gslawfirm")
+    answer = AgentAnswer("https://gslawfirm.in.test/?q=gslawfirm.in", [], "fake", "test", 0)
+    assert not score(answer, s)["domain_cited"]
+    answer.cited_urls = ["https://sunitha.sindhole.com/bail"]
+    r = score(answer, s)
+    assert r["alias_cited"] and not r["primary_cited"]
+    answer.cited_urls = ["https://gslawfirm.in/"]
+    r = score(answer, s)
+    assert r["primary_cited"] and not r["brand_mentioned"]
+
+
+def test_partial_visibility_does_not_count_failures_as_absence(monkeypatch):
+    from tin_local.workflows import visibility
+
+    answers = iter(["GS Law Firm", "", None, None, None, "skipped"])
+
+    def fake(prompt, **kwargs):
+        value = next(answers)
+        if value is None:
+            raise RuntimeError("private provider text")
+        return AgentAnswer(value, [], "fake", "test", 0)
+
+    monkeypatch.setattr(visibility, "ask", fake)
+    data = visibility.run(load_site("gslawfirm"), [{"prompt": "test"}] * 6)
+    assert data["brand_share"] == 1 and len(data["results"]) == 1
+    assert len(data["failures"]) == 4 and data["skipped"] == 1
+    assert "private provider text" not in str(data)
+
+
+@respx.mock
+def test_health_parses_each_page_once(monkeypatch):
+    from unittest.mock import Mock
+
+    async def pages(*args):
+        return {"robots": ""}, [
+            {"url": "https://example.org/" + lang, "status": 200,
+             "html": '<link rel="alternate" hreflang="te" href="/te">'
+                     '<meta name="description" content="Shared">'}
+            for lang in ["en", "te"]
+        ]
+
+    parser = Mock(wraps=site_health.BeautifulSoup)
+    monkeypatch.setattr(site_health, "BeautifulSoup", parser)
+    monkeypatch.setattr(site_health, "crawl", pages)
+    respx.route().respond(200)
+    result = asyncio.run(site_health.run(Site(name="x", url="https://example.org")))
+    assert parser.call_count == 2
+    assert result["category_counts"]["duplicate_description"] == 1
+    assert result["category_counts"]["hreflang_reciprocity"] == 1

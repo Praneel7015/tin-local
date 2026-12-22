@@ -15,6 +15,7 @@ from tin_local.workflows import (
     bing,
     brief,
     domain_move,
+    google_visibility,
     mentions,
     prompt_panel,
     search_console,
@@ -46,11 +47,15 @@ def health(site: str = typer.Option(...), limit: int = typer.Option(150), psi: b
 
 
 @app.command("prompt-panel")
-def panel(site: str = typer.Option(...), regenerate: bool = typer.Option(False)):
+def panel(
+    site: str = typer.Option(...),
+    regenerate: bool = typer.Option(False),
+    limit: int = typer.Option(42, min=1, help="Maximum prompts; services and languages are interleaved."),
+):
     s = load_site(site)
-    rows = prompt_panel.generate(s)
+    rows = prompt_panel.generate(s, limit=limit)
     p = prompt_panel.save_panel(s, rows, regenerate)
-    typer.echo(f"{len(rows)} prompts; {p}")
+    typer.echo(f"{len(json.loads(p.read_text()))} prompts; {p}")
 
 
 @app.command("search-console")
@@ -64,6 +69,22 @@ def gsc(site: str = typer.Option(...), fetch: bool = typer.Option(False, "--fetc
     result = search_console.analyze(directory)
     store.save(site, "search-console", result)
     typer.echo(f"Analyzed {len(result['rows'])} rows")
+
+
+@app.command("google-visibility")
+def google_cmd(
+    site: str = typer.Option(...),
+    days: int = typer.Option(28, min=1, max=365),
+    recent: bool = typer.Option(False, "--recent"),
+):
+    """Compare Google Web and generative AI performance. Use --recent for preliminary data."""
+    try:
+        result = google_visibility.run(load_site(site), days, recent)
+    except FetchError as exc:
+        raise typer.BadParameter(str(exc)) from None
+    store.save(site, "google-visibility", result)
+    path = report.write(site, "google-visibility", result)
+    typer.echo(f"Google visibility report: {path}")
 
 
 @app.command("visibility")
@@ -81,7 +102,13 @@ def visibility_cmd(
     result = visibility.run(s, prompts, agent=agent, max_prompts=max_prompts, timeout=timeout)
     store.save(site, "visibility", result)
     p = report.write(site, "visibility", result)
+    if not result["results"]:
+        raise typer.BadParameter(f"No usable answers. See {p}")
+    if result["failures"]:
+        typer.echo(f"Partial panel: {len(result['results'])}/{result['requested']} answered.")
     typer.echo(f"Brand share {result['brand_share']:.1%}; report: {p}")
+    if result["failures"]:
+        raise typer.BadParameter("Partial panel saved. Check VISIBILITY.md before comparing.")
 
 
 @app.command("mentions")
@@ -169,6 +196,7 @@ def monthly(
     steps = {
         "site-health": lambda: health(site, limit=150, psi=False),
         "search-console": lambda: gsc(site, fetch=True),
+        "google-visibility": lambda: google_cmd(site, days=28, recent=False),
         "bing": lambda: bing_cmd(site),
         "visibility": lambda: visibility_cmd(site, agent, max_prompts, timeout=120),
         "brief": lambda: weekly(site, github_issues=None, yes=False),

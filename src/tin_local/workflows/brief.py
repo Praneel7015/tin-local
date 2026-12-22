@@ -72,7 +72,11 @@ def generate(site):
                         actions.append((finding.get("severity", "medium"), f"{wf}: worsened: {label(finding)} (was {old.get('detail')})"))
                 old_share = previous.get("brand_share")
                 new_share = d.get("brand_share")
-                if old_share is not None and new_share is not None and new_share < old_share:
+                def panel(run):
+                    return [(r.get("agent"), r.get("model"), r.get("prompt")) for r in run.get("results", [])]
+
+                if (old_share is not None and new_share is not None and new_share < old_share
+                        and panel(previous) == panel(d)):
                     actions.append(("high", f"{wf}: visibility share fell from {old_share:.1%} to {new_share:.1%}"))
     actions.sort(key=lambda x: {"high": 0, "medium": 1, "low": 2}.get(x[0], 3))
     text = "# Weekly brief\n\n" + "\n".join(
